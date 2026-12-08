@@ -1,0 +1,18 @@
+package com.gametork.studio;
+import ai.onnxruntime.*;import android.graphics.*;import java.io.*;import java.nio.*;import java.util.*;
+final class Tripo {
+ static final OrtEnvironment ENV=OrtEnvironment.getEnvironment();
+ static OrtSession.SessionOptions options() throws OrtException{OrtSession.SessionOptions o=new OrtSession.SessionOptions();o.setIntraOpNumThreads(Math.max(1,Math.min(4,Runtime.getRuntime().availableProcessors()-1)));o.setInterOpNumThreads(1);o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT);return o;}
+ static float[] prepare(Bitmap src){Bitmap b=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(Color.rgb(128,128,128));int w=src.getWidth(),h=src.getHeight();float scale=435f/Math.max(w,h),ww=w*scale,hh=h*scale;c.drawBitmap(src,null,new RectF((512-ww)/2,(512-hh)/2,(512+ww)/2,(512+hh)/2),new Paint(Paint.FILTER_BITMAP_FLAG));int[] p=new int[512*512];b.getPixels(p,0,512,0,0,512,512);b.recycle();float[] f=new float[p.length*3];for(int i=0;i<p.length;i++){f[i]=Color.red(p[i])/255f;f[i+p.length]=Color.green(p[i])/255f;f[i+2*p.length]=Color.blue(p[i])/255f;}return f;}
+ static float[] read(OnnxValue val,int count){FloatBuffer fb=((OnnxTensor)val).getFloatBuffer();float[] a=new float[count];fb.get(a);return a;}
+ static Map<String,OnnxTensor> inputs(OnnxTensor triplane,OnnxTensor points){Map<String,OnnxTensor> m=new HashMap<>();m.put("triplane",triplane);m.put("points",points);return m;}
+ static void check(){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();}
+ static Mesh run(Bitmap image,File encoder,File decoder,int n,int tex,File output,Models.Status cb)throws Exception{
+  cb.update("Görsel analiz ediliyor…");float[] plane;try(OrtSession.SessionOptions o=options();OrtSession enc=ENV.createSession(encoder.getAbsolutePath(),o);OnnxTensor input=OnnxTensor.createTensor(ENV,FloatBuffer.wrap(prepare(image)),new long[]{1,3,512,512});OrtSession.Result result=enc.run(Collections.singletonMap("image",input))){plane=read(result.get("triplane").get(),3*40*64*64);}check();
+  cb.update("3D hacim hesaplanıyor…");float[] grid=new float[n*n*n];int batch=4096;
+  try(OrtSession.SessionOptions o=options();OrtSession dec=ENV.createSession(decoder.getAbsolutePath(),o);OnnxTensor triplane=OnnxTensor.createTensor(ENV,FloatBuffer.wrap(plane),new long[]{1,3,40,64,64})){
+   for(int i=0;i<grid.length;i+=batch){check();int len=Math.min(batch,grid.length-i);float[] pts=new float[len*3];for(int j=0;j<len;j++)for(int k=0;k<3;k++)pts[j*3+k]=Mesh.coord(i+j,k,n);try(OnnxTensor p=OnnxTensor.createTensor(ENV,FloatBuffer.wrap(pts),new long[]{len,3});OrtSession.Result r=dec.run(inputs(triplane,p))){System.arraycopy(read(r.get("density").get(),len),0,grid,i,len);}cb.update("3D hacim: %"+((i+len)*100/grid.length));}
+   cb.update("Yüzey oluşturuluyor…");Mesh mesh=Mesh.extract(grid,n,25f);if(mesh.triangles.length==0)throw new IOException("Yüzey bulunamadı. Arka planı sadeleştirip nesneyi ortalayın.");cb.update("UV adaları hazırlanıyor…");UvAtlas atlas=UvAtlas.build(mesh,tex);TextureBake.bake(mesh,atlas,(pts,len)->{check();try(OnnxTensor p=OnnxTensor.createTensor(ENV,FloatBuffer.wrap(pts),new long[]{len,3});OrtSession.Result r=dec.run(inputs(triplane,p))){return read(r.get("color").get(),len*3);}},output,cb::update);cb.update("FBX hazırlanıyor…");Fbx.write(new File(output,"model.fbx"),mesh,atlas);return mesh;
+  }
+ }
+}
