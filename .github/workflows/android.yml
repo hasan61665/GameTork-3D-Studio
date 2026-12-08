@@ -28,6 +28,24 @@ jobs:
           for size in 512 1024 2048 4096; do
             java -Djava.library.path=/tmp/gametork-test -cp /tmp/gametork-test com.gametork.studio.UvSmoke /tmp/gametork-test/uv-$size $size
           done
+      - name: Verify embedded GLB texture
+        run: |
+          python3 - <<'PY'
+          import pathlib,struct,json
+          for p in pathlib.Path('/tmp/gametork-test').glob('uv-*/model.glb'):
+              data=p.read_bytes()
+              magic,version,total=struct.unpack_from('<III',data)
+              assert (magic,version,total)==(0x46546c67,2,len(data))
+              size,typ=struct.unpack_from('<II',data,12)
+              j=json.loads(data[20:20+size])
+              assert 'TEXCOORD_0' in j['meshes'][0]['primitives'][0]['attributes']
+              assert 'uri' not in j['images'][0] and 'uri' not in j['buffers'][0]
+              v=j['bufferViews'][j['images'][0]['bufferView']]
+              off=28+size+v['byteOffset']
+              assert data[off:off+8]==b'\x89PNG\r\n\x1a\n'
+              assert off+v['byteLength']<=len(data)
+              print(p, 'embedded PNG verified')
+          PY
       - name: Install required Android SDK packages
         shell: bash
         run: |
@@ -49,18 +67,18 @@ jobs:
       - run: gradle :app:assembleDebug
       - name: Verify xatlas native library
         run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libtork_xatlas.so'
-      - run: cp app/build/outputs/apk/debug/app-debug.apk GameTork3D-v0.4-debug.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk GameTork3D-v0.5-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: GameTork3D-debug
-          path: GameTork3D-v0.4-debug.apk
+          path: GameTork3D-v0.5-debug.apk
       - name: Publish test APK
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v0.4.0 >/dev/null 2>&1; then
-            gh release upload v0.4.0 GameTork3D-v0.4-debug.apk --clobber
+          if gh release view v0.5.0 >/dev/null 2>&1; then
+            gh release upload v0.5.0 GameTork3D-v0.5-debug.apk --clobber
           else
-            gh release create v0.4.0 GameTork3D-v0.4-debug.apk --target "$GITHUB_SHA" --title "GameTork 3D Studio v0.4" --notes "Android test APK with native xatlas UV unwrapping. TripoSR model weights remain compatible. Real photo quality and phone performance require device testing." --prerelease
+            gh release create v0.5.0 GameTork3D-v0.5-debug.apk --target "$GITHUB_SHA" --title "GameTork 3D Studio v0.5" --notes "Android test APK: embedded-texture GLB, experimental SF3D ONNX, TripoSR retained. Device inference not verified." --prerelease
           fi

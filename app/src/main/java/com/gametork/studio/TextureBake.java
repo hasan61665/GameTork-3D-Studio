@@ -4,7 +4,8 @@ import java.io.*;import java.util.*;import java.util.zip.*;
 final class TextureBake {
  interface Sampler {float[] sample(float[] xyz,int count)throws Exception;}
  interface Progress {void update(String msg);}
- static void bake(Mesh m,UvAtlas a,Sampler sampler,File dir,Progress progress)throws Exception{
+ static void bake(Mesh m,UvAtlas a,Sampler sampler,File dir,Progress progress)throws Exception{bake(m,a,sampler,dir,progress,true);}
+ static void bake(Mesh m,UvAtlas a,Sampler sampler,File dir,Progress progress,boolean editing)throws Exception{
   int n=a.size;int[] pixels=new int[n*n];byte[] mask=new byte[n*n];float[] xyz=new float[4096*3];int[] indices=new int[4096];int count=0;float[] uv=a.uv;int nf=m.triangles.length/3;
   for(int f=0;f<nf;f++){if((f&127)==0){UvAtlas.check();progress.update("UV doku işleniyor: %"+(f*100/nf));}int c=f*6;double ax=uv[c]*n-.5,ay=(1-uv[c+1])*n-.5,bx=uv[c+2]*n-.5,by=(1-uv[c+3])*n-.5,cx=uv[c+4]*n-.5,cy=(1-uv[c+5])*n-.5,den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(den)<1e-10)continue;int x0=Math.max(0,(int)Math.ceil(Math.min(ax,Math.min(bx,cx)))),x1=Math.min(n-1,(int)Math.floor(Math.max(ax,Math.max(bx,cx)))),y0=Math.max(0,(int)Math.ceil(Math.min(ay,Math.min(by,cy)))),y1=Math.min(n-1,(int)Math.floor(Math.max(ay,Math.max(by,cy))));int v0=m.triangles[f*3]*3,v1=m.triangles[f*3+1]*3,v2=m.triangles[f*3+2]*3;
   boolean any=false;for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){double u=((by-cy)*(x-cx)+(cx-bx)*(y-cy))/den,v=((cy-ay)*(x-cx)+(ax-cx)*(y-cy))/den,w=1-u-v;if(u< -1e-6||v< -1e-6||w< -1e-6)continue;any=true;int i=y*n+x;if(mask[i]!=0)continue;mask[i]=1;indices[count]=i;for(int k=0;k<3;k++)xyz[count*3+k]=(float)(u*m.xyz[v0+k]+v*m.xyz[v1+k]+w*m.xyz[v2+k]);if(++count==4096){flush(sampler,xyz,indices,count,pixels);count=0;}}
@@ -12,6 +13,7 @@ final class TextureBake {
   }if(count>0)flush(sampler,xyz,indices,count,pixels);
   for(int pass=1;pass<=a.pad;pass++){UvAtlas.check();for(int y=0;y<n;y++)for(int x=0;x<n;x++){int i=y*n+x;if(mask[i]!=0)continue;int src=-1;if(x>0&&mask[i-1]==pass)src=i-1;else if(x+1<n&&mask[i+1]==pass)src=i+1;else if(y>0&&mask[i-n]==pass)src=i-n;else if(y+1<n&&mask[i+n]==pass)src=i+n;if(src>=0){mask[i]=(byte)(pass+1);pixels[i]=pixels[src];}}}
   progress.update("PNG dokuları kaydediliyor…");writePng(new File(dir,"texture.png"),n,pixels,null,false);
+  if(!editing)return;
   byte[] lines=new byte[n*n];for(int i=0;i<a.boundary.length;i++)if(a.boundary[i]){int j=i/3*3+(i+1)%3;line(lines,n,Math.round(uv[2*i]*n-.5f),Math.round((1-uv[2*i+1])*n-.5f),Math.round(uv[2*j]*n-.5f),Math.round((1-uv[2*j+1])*n-.5f),n>=2048?2:1);}
   writePng(new File(dir,"texture_uv.png"),n,pixels,lines,false);writePng(new File(dir,"uv_layout.png"),n,pixels,lines,true);
  }
