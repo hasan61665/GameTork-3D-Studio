@@ -17,7 +17,7 @@ jobs:
       - name: UV and FBX smoke tests
         run: |
           mkdir -p /tmp/gametork-test
-          javac -d /tmp/gametork-test app/src/main/java/com/gametork/studio/{Mesh,Fbx,UvAtlas,TextureBake}.java tests/UvSmoke.java
+          javac -d /tmp/gametork-test app/src/main/java/com/gametork/studio/{Mesh,Fbx,UvAtlas,TextureBake,Export3d}.java tests/UvSmoke.java
           for size in 512 1024 2048 4096; do
             java -cp /tmp/gametork-test com.gametork.studio.UvSmoke /tmp/gametork-test/uv-$size $size
           done
@@ -35,18 +35,18 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle :app:assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk GameTork3D-v0.2-debug.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk GameTork3D-v0.3-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: GameTork3D-debug
-          path: GameTork3D-v0.2-debug.apk
+          path: GameTork3D-v0.3-debug.apk
       - name: Publish test APK
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v0.2.0 >/dev/null 2>&1; then
-            gh release upload v0.2.0 GameTork3D-v0.2-debug.apk --clobber
+          if gh release view v0.3.0 >/dev/null 2>&1; then
+            gh release upload v0.3.0 GameTork3D-v0.3-debug.apk --clobber
           else
-            gh release create v0.2.0 GameTork3D-v0.2-debug.apk --target "$GITHUB_SHA" --title "GameTork 3D Studio v0.2" --notes "Android test APK. TripoSR model weights download inside app. On-device inference not yet validated." --prerelease
+            gh release create v0.3.0 GameTork3D-v0.3-debug.apk --target "$GITHUB_SHA" --title "GameTork 3D Studio v0.3" --notes "Android test APK. TripoSR model weights download inside app. On-device inference not yet validated." --prerelease
           fi

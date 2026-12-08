@@ -11,3 +11,6 @@ Gerçek TripoSR çıkarımı ve FBX ithalatı fiziksel cihazda henüz doğrulanm
 - https://github.com/VAST-AI-Research/TripoSR (MIT)
 - https://huggingface.co/alegauss/modelado-models (ONNX ağırlıkları)
 - https://github.com/microsoft/onnxruntime (MIT)
+
+## v0.3 kalite güncellemesi
+U2NetP arka plan kaldırma (rembg), alfa sınırlarına göre ortalama, 128/192/256 örnekleme, klasik marching cubes (PyMCubes BSD-3-Clause), küçük parçaları temizleme, Taubin yumuşatma, indeksli FBX UV, OBJ ve köşe renkli GLB karşılaştırması. Eski kullanıcılar opak fotoğraflar için Ayarlar > Seçili modeli kur üzerinden maske modelini indirir. Yüksek çözünürlük deneysel; gerçek cihaz performansı ve fotoğraf karşılaştırması doğrulanmamıştır. GLB renkli ancak UV dokulu değildir. TripoSR tek fotoğraftan arka yüzleri tahmin eder.
