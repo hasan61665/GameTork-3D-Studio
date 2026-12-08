@@ -1,19 +1,26 @@
 package com.gametork.studio;
 import java.util.*;
-/** Connected, nonoverlapping axis-projected charts; per-corner UVs. */
+/** Real xatlas charts, packed into one texture; UVs remain per input corner. */
 final class UvAtlas {
- final int size,pad; final float[] uv; final boolean[] boundary;
- UvAtlas(int s,int p,float[] u,boolean[] b){size=s;pad=p;uv=u;boundary=b;}
- static class Chart {int axis; ArrayList<Integer> faces=new ArrayList<>(); float minX=Float.POSITIVE_INFINITY,minY=minX,maxX=Float.NEGATIVE_INFINITY,maxY=maxX;int x,y,w,h;Chart(int a){axis=a;}}
- static float px(Mesh m,int corner,int axis){return m.xyz[3*m.triangles[corner]+(axis/2==0?1:0)];}
- static float py(Mesh m,int corner,int axis){return m.xyz[3*m.triangles[corner]+(axis/2==2?1:2)]*(axis%2==0?1:-1);}
- static int axis(Mesh m,int f){int a=m.triangles[3*f]*3,b=m.triangles[3*f+1]*3,c=m.triangles[3*f+2]*3;float[] v=m.xyz;float x=v[b+1]-v[a+1],y=v[b+2]-v[a+2],z=v[b]-v[a];float X=x*(v[c+2]-v[a+2])-y*(v[c+1]-v[a+1]),Y=y*(v[c]-v[a])-z*(v[c+2]-v[a+2]),Z=z*(v[c+1]-v[a+1])-x*(v[c]-v[a]);return Math.abs(X)>=Math.abs(Y)&&Math.abs(X)>=Math.abs(Z)?(X>=0?0:1):Math.abs(Y)>=Math.abs(Z)?(Y>=0?2:3):(Z>=0?4:5);}
- static long edge(int a,int b){return ((long)Math.min(a,b)<<32)|(Math.max(a,b)&0xffffffffL);}
- static boolean overlaps(Mesh m,int a,int b,int axis){for(int t=0;t<2;t++){int f=t==0?a:b;for(int i=0;i<3;i++){int p=f*3+i,q=f*3+(i+1)%3;double dx=px(m,q,axis)-px(m,p,axis),dy=py(m,q,axis)-py(m,p,axis),len=Math.hypot(dx,dy);if(len<1e-12)continue;double nx=-dy/len,ny=dx/len,amin=Double.POSITIVE_INFINITY,amax=-amin,bmin=amin,bmax=-amin;for(int k=0;k<3;k++){double u=nx*px(m,a*3+k,axis)+ny*py(m,a*3+k,axis),v=nx*px(m,b*3+k,axis)+ny*py(m,b*3+k,axis);amin=Math.min(amin,u);amax=Math.max(amax,u);bmin=Math.min(bmin,v);bmax=Math.max(bmax,v);}if(Math.min(amax,bmax)-Math.max(amin,bmin)<=1e-7)return false;}}return true;}
+ final int size,pad,chartCount; final float[] uv; final boolean[] boundary;
+ static {System.loadLibrary("tork_xatlas");}
+ private static native float[] unwrap(float[] vertices,int[] triangles,int size);
+ static native void requestCancel();
+ UvAtlas(int s,int p,int c,float[] u,boolean[] b){size=s;pad=p;chartCount=c;uv=u;boundary=b;}
  static void check(){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();}
- static UvAtlas build(Mesh m,int size){int nf=m.triangles.length/3;int[] adj=new int[nf*3],assigned=new int[nf],axes=new int[nf];Arrays.fill(adj,-1);Arrays.fill(assigned,-1);HashMap<Long,Integer> edges=new HashMap<>();for(int f=0;f<nf;f++){if((f&1023)==0)check();axes[f]=axis(m,f);for(int k=0;k<3;k++){int i=3*f+k;long key=edge(m.triangles[i],m.triangles[3*f+(k+1)%3]);Integer j=edges.putIfAbsent(key,i);if(j!=null&&adj[j]<0){adj[i]=j/3;adj[j]=f;}}}edges.clear();ArrayList<Chart> charts=new ArrayList<>();int[] visited=new int[nf];Arrays.fill(visited,-1);
- for(int f=0;f<nf;f++){if(assigned[f]>=0)continue;check();int id=charts.size();Chart c=new Chart(axes[f]);charts.add(c);ArrayDeque<Integer> queue=new ArrayDeque<>();queue.add(f);visited[f]=id;while(!queue.isEmpty()&&c.faces.size()<128){int q=queue.removeFirst();if(assigned[q]>=0||axes[q]!=c.axis)continue;boolean overlap=false;for(int p:c.faces)if(overlaps(m,p,q,c.axis)){overlap=true;break;}if(overlap)continue;assigned[q]=id;c.faces.add(q);for(int k=0;k<3;k++){float x=px(m,q*3+k,c.axis),y=py(m,q*3+k,c.axis);c.minX=Math.min(c.minX,x);c.maxX=Math.max(c.maxX,x);c.minY=Math.min(c.minY,y);c.maxY=Math.max(c.maxY,y);int nb=adj[q*3+k];if(nb>=0&&assigned[nb]<0&&visited[nb]!=id&&axes[nb]==c.axis){visited[nb]=id;queue.add(nb);}}}}
- int pad=size>=2048?4:size>=1024?3:2;float scale=0;boolean ok=false;for(;pad>=1;pad--){if(!pack(charts,size,pad,0))continue;float lo=0,hi=size*20f;for(int i=0;i<25;i++){float mid=(lo+hi)/2;if(pack(charts,size,pad,mid))lo=mid;else hi=mid;}scale=lo;pack(charts,size,pad,scale);ok=true;break;}if(!ok)throw new IllegalArgumentException("UV adaları sığmadı. Daha yüksek doku veya daha düşük yüzey çözünürlüğü seçin.");
- float[] uv=new float[nf*6];boolean[] boundaries=new boolean[nf*3];for(int f=0;f<nf;f++){Chart c=charts.get(assigned[f]);for(int k=0;k<3;k++){int i=f*3+k;uv[2*i]=(c.x+pad+.5f+(px(m,i,c.axis)-c.minX)*scale)/size;uv[2*i+1]=1-(c.y+pad+.5f+(py(m,i,c.axis)-c.minY)*scale)/size;boundaries[i]=adj[i]<0||assigned[adj[i]]!=assigned[f];}}return new UvAtlas(size,pad,uv,boundaries);}
- static boolean pack(ArrayList<Chart> charts,int size,int pad,float scale){for(Chart c:charts){c.w=(int)Math.ceil((c.maxX-c.minX)*scale)+2*pad+2;c.h=(int)Math.ceil((c.maxY-c.minY)*scale)+2*pad+2;if(c.w>size||c.h>size)return false;}ArrayList<Chart> sorted=new ArrayList<>(charts);sorted.sort((a,b)->Integer.compare(b.h,a.h));int x=0,y=0,h=0;for(Chart c:sorted){if(x+c.w>size){x=0;y+=h;h=0;}if(y+c.h>size)return false;c.x=x;c.y=y;x+=c.w;h=Math.max(h,c.h);}return true;}
+ static long edge(int a,int b){return ((long)Math.min(a,b)<<32)|(Math.max(a,b)&0xffffffffL);}
+ static UvAtlas build(Mesh m,int size){
+  check();int n=m.triangles.length;
+  if(n==0||n%3!=0||size<512||size>4096)throw new IllegalArgumentException("Geçersiz UV girdisi.");
+  float[] result=unwrap(m.xyz,m.triangles,size);check();
+  if(result==null||result.length!=2+3*n)throw new IllegalStateException("xatlas geçerli UV oluşturamadı.");
+  int chartCount=(int)result[0],pad=(int)result[1];
+  if(chartCount<1||pad<0)throw new IllegalStateException("Geçersiz atlas.");
+  float[] uv=new float[2*n];int[] ids=new int[n];boolean[] boundary=new boolean[n];Arrays.fill(boundary,true);
+  for(int i=0;i<n;i++){float u=result[2+i*3],v=result[3+i*3];if(!Float.isFinite(u)||!Float.isFinite(v)||u<0||u>1||v<0||v>1)throw new IllegalStateException("UV koordinatı atlas dışında.");uv[2*i]=u;uv[2*i+1]=v;ids[i]=(int)result[4+i*3];}
+  // A shared edge within a chart has the same pair of output vertex indices.
+  // At a real seam xatlas duplicates vertices, so both sides remain white.
+  HashMap<Long,Integer> first=new HashMap<>();for(int i=0;i<n;i++){if((i&4095)==0)check();int j=i/3*3+(i+1)%3;long key=edge(ids[i],ids[j]);Integer old=first.putIfAbsent(key,i);if(old!=null){boundary[old]=false;boundary[i]=false;}}
+  return new UvAtlas(size,pad,chartCount,uv,boundary);
+ }
 }

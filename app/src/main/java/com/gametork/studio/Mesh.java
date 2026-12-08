@@ -1,7 +1,7 @@
 package com.gametork.studio;
 import java.util.*;
 final class Mesh {
- float[] xyz, colors; int[] triangles;
+ float[] xyz, colors; int[] triangles; int uvCharts;
  Mesh(float[] v,int[] t){xyz=v;triangles=t;}
  // Classic marching cubes case table, adapted from PyMCubes (BSD-3-Clause).
  static final byte[][] CASES={
@@ -278,6 +278,7 @@ final class Mesh {
  void smooth(int cycles){int n=xyz.length/3;int[] count=new int[n],offset=new int[n+1];for(int i=0;i<triangles.length;i++)count[triangles[i]]+=2;for(int i=0;i<n;i++)offset[i+1]=offset[i]+count[i];int[] neighbors=new int[offset[n]],cursor=offset.clone();for(int i=0;i<triangles.length;i+=3)for(int k=0;k<3;k++){int v=triangles[i+k];neighbors[cursor[v]++]=triangles[i+(k+1)%3];neighbors[cursor[v]++]=triangles[i+(k+2)%3];}for(int i=0;i<n;i++)Arrays.sort(neighbors,offset[i],offset[i+1]);
  float[] next=new float[xyz.length];for(int pass=0;pass<cycles*2;pass++){float weight=pass%2==0?.35f:-.37f;for(int i=0;i<n;i++){float x=0,y=0,z=0;int old=-1,c=0;for(int j=offset[i];j<offset[i+1];j++){int v=neighbors[j];if(v==old)continue;old=v;c++;x+=xyz[v*3];y+=xyz[v*3+1];z+=xyz[v*3+2];}int a=i*3;if(c==0){System.arraycopy(xyz,a,next,a,3);continue;}next[a]=xyz[a]+weight*(x/c-xyz[a]);next[a+1]=xyz[a+1]+weight*(y/c-xyz[a+1]);next[a+2]=xyz[a+2]+weight*(z/c-xyz[a+2]);}float[] t=xyz;xyz=next;next=t;}
  }
+ void removeDegenerate(){int[] out=new int[triangles.length];int n=0;for(int i=0;i<triangles.length;i+=3){int a=triangles[i]*3,b=triangles[i+1]*3,c=triangles[i+2]*3;float ux=xyz[b]-xyz[a],uy=xyz[b+1]-xyz[a+1],uz=xyz[b+2]-xyz[a+2],vx=xyz[c]-xyz[a],vy=xyz[c+1]-xyz[a+1],vz=xyz[c+2]-xyz[a+2];double x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;if(x*x+y*y+z*z<=1e-16)continue;out[n++]=triangles[i];out[n++]=triangles[i+1];out[n++]=triangles[i+2];}triangles=Arrays.copyOf(out,n);}
  static float coord(int id,int axis,int n){int p=axis==0?id%n:axis==1?(id/n)%n:id/(n*n);return -0.87f+1.74f*p/(n-1);}
  static int edge(int a,int b,float[] d,int n,float iso,ArrayList<Float> v,HashMap<Long,Integer> map){long key=((long)Math.min(a,b)<<32)|(Math.max(a,b)&0xffffffffL);Integer old=map.get(key);if(old!=null)return old;float t=(iso-d[a])/(d[b]-d[a]);int i=v.size()/3;for(int k=0;k<3;k++)v.add(coord(a,k,n)+(coord(b,k,n)-coord(a,k,n))*t);map.put(key,i);return i;}
  static void face(int a,int b,int c,int inside,int n,ArrayList<Float> v,ArrayList<Integer> f){if(a==b||b==c||a==c)return;float ax=v.get(a*3),ay=v.get(a*3+1),az=v.get(a*3+2);float ux=v.get(b*3)-ax,uy=v.get(b*3+1)-ay,uz=v.get(b*3+2)-az;float vx=v.get(c*3)-ax,vy=v.get(c*3+1)-ay,vz=v.get(c*3+2)-az;float dot=(uy*vz-uz*vy)*(coord(inside,0,n)-ax)+(uz*vx-ux*vz)*(coord(inside,1,n)-ay)+(ux*vy-uy*vx)*(coord(inside,2,n)-az);f.add(a);f.add(dot>0?c:b);f.add(dot>0?b:c);}

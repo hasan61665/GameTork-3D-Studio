@@ -14,12 +14,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Fetch pinned xatlas and build host JNI
+        run: |
+          git clone https://github.com/jpcy/xatlas.git /tmp/xatlas
+          git -C /tmp/xatlas checkout f700c7790aaa030e794b52ba7791a05c085faf0c
+          mkdir -p /tmp/gametork-test
+          g++ -std=c++17 -O2 -DNDEBUG -DXA_MULTITHREADED=0 -pthread -fPIC -shared -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -I/tmp/xatlas/source/xatlas app/src/main/cpp/tork_xatlas.cpp /tmp/xatlas/source/xatlas/xatlas.cpp -o /tmp/gametork-test/libtork_xatlas.so
       - name: UV and FBX smoke tests
         run: |
           mkdir -p /tmp/gametork-test
-          javac -d /tmp/gametork-test app/src/main/java/com/gametork/studio/{Mesh,Fbx,UvAtlas,TextureBake,Export3d}.java tests/UvSmoke.java
+          javac -d /tmp/gametork-test app/src/main/java/com/gametork/studio/{Mesh,Fbx,UvAtlas,TextureBake,Export3d}.java tests/UvSmoke.java tests/AtlasTest.java
+          java -Djava.library.path=/tmp/gametork-test -cp /tmp/gametork-test com.gametork.studio.AtlasTest
           for size in 512 1024 2048 4096; do
-            java -cp /tmp/gametork-test com.gametork.studio.UvSmoke /tmp/gametork-test/uv-$size $size
+            java -Djava.library.path=/tmp/gametork-test -cp /tmp/gametork-test com.gametork.studio.UvSmoke /tmp/gametork-test/uv-$size $size
           done
       - name: Install required Android SDK packages
         shell: bash
@@ -30,23 +37,30 @@ jobs:
           MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$MANAGER" ]; then MANAGER=$(find "$SDK/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1); fi
           test -x "$MANAGER"
-          "$MANAGER" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0'
+          "$MANAGER" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
+      - name: Build Android ARM64 xatlas JNI
+        run: |
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          CXX="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++"
+          "$CXX" -std=c++17 -O2 -DNDEBUG -DXA_MULTITHREADED=0 -fPIC -shared -static-libstdc++ -I/tmp/xatlas/source/xatlas app/src/main/cpp/tork_xatlas.cpp /tmp/xatlas/source/xatlas/xatlas.cpp -o app/src/main/jniLibs/arm64-v8a/libtork_xatlas.so
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
       - run: gradle :app:assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk GameTork3D-v0.3-debug.apk
+      - name: Verify xatlas native library
+        run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libtork_xatlas.so'
+      - run: cp app/build/outputs/apk/debug/app-debug.apk GameTork3D-v0.4-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: GameTork3D-debug
-          path: GameTork3D-v0.3-debug.apk
+          path: GameTork3D-v0.4-debug.apk
       - name: Publish test APK
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v0.3.0 >/dev/null 2>&1; then
-            gh release upload v0.3.0 GameTork3D-v0.3-debug.apk --clobber
+          if gh release view v0.4.0 >/dev/null 2>&1; then
+            gh release upload v0.4.0 GameTork3D-v0.4-debug.apk --clobber
           else
-            gh release create v0.3.0 GameTork3D-v0.3-debug.apk --target "$GITHUB_SHA" --title "GameTork 3D Studio v0.3" --notes "Android test APK. TripoSR model weights download inside app. On-device inference not yet validated." --prerelease
+            gh release create v0.4.0 GameTork3D-v0.4-debug.apk --target "$GITHUB_SHA" --title "GameTork 3D Studio v0.4" --notes "Android test APK with native xatlas UV unwrapping. TripoSR model weights remain compatible. Real photo quality and phone performance require device testing." --prerelease
           fi
