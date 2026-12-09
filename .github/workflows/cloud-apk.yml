@@ -15,6 +15,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Verify TC3 signature with independent Python HMAC
+        run: |
+          mkdir -p /tmp/tork-sign
+          javac -d /tmp/tork-sign cloud/app/src/main/java/com/gametork/tork3d/TcSign.java cloud/tests/SignTest.java
+          java -cp /tmp/tork-sign com.gametork.tork3d.SignTest > /tmp/tork-sign/java.txt
+          python3 cloud/tests/sign_test.py /tmp/tork-sign/java.txt
       - name: Install Android SDK
         run: |
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
@@ -25,21 +31,21 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle -p cloud :app:assembleDebug
-      - name: Verify packaged welcome UI
+      - name: Verify APK
         run: |
-          cp cloud/app/build/outputs/apk/debug/app-debug.apk Tork-3D-Studio-Cloud-v1.1.apk
-          unzip -l Tork-3D-Studio-Cloud-v1.1.apk | grep 'assets/welcome.html'
+          cp cloud/app/build/outputs/apk/debug/app-debug.apk Tork-3D-Studio-Cloud-v1.2.apk
+          unzip -t Tork-3D-Studio-Cloud-v1.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Tork-3D-Studio-Cloud-APK
-          path: Tork-3D-Studio-Cloud-v1.1.apk
-      - name: Publish cloud test APK
+          name: Tork-3D-Studio-Cloud-v1.2
+          path: Tork-3D-Studio-Cloud-v1.2.apk
+      - name: Publish cloud APK
         if: github.ref == 'refs/heads/hunyuan-cloud'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view cloud-v1.1 >/dev/null 2>&1; then
-            gh release upload cloud-v1.1 Tork-3D-Studio-Cloud-v1.1.apk --clobber
+          if gh release view cloud-v1.2 >/dev/null 2>&1; then
+            gh release upload cloud-v1.2 Tork-3D-Studio-Cloud-v1.2.apk --clobber
           else
-            gh release create cloud-v1.1 Tork-3D-Studio-Cloud-v1.1.apk --target "$GITHUB_SHA" --title "Tork 3D Studio Cloud 1.1" --notes "HTTPS Tork backend required; real Tencent generation and physical Android device not verified." --prerelease
+            gh release create cloud-v1.2 Tork-3D-Studio-Cloud-v1.2.apk --target "$GITHUB_SHA" --title "Tork 3D Studio Cloud 1.2" --notes "Direct Tencent API, encrypted personal keys, GLB and FBX. Live account and device tests not performed." --prerelease
           fi
