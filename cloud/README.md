@@ -1,0 +1,2 @@
+# Tork 3D Studio Cloud 1.1
+Bu klasör mevcut GameTork 3D Studio çevrimdışı uygulamasından bağımsız Android istemcisidir. APK yerel sohbet tarzı açılış ekranını içerir; görsel seçimi ve sunucu ayarları internet olmadan görünür. Üretim ve indirme için Tork 3D Studio Node.js sunucusunun HTTPS adresi gerekir. Sunucu kaynakları önceki dağıtılan Tork-3D-Studio ZIP paketindedir. Tencent API anahtarlarını APK'ya ya da GitHub'a koymayın. GLB ve FBX işlevleri sunucuya bağlıdır. Gerçek cihaz ve gerçek Tencent API testi ayrıca gereklidir.
